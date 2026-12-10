@@ -161,6 +161,30 @@ connection`. Requires such a device (or a way to wedge one); otherwise note
 - [ ] A successful pairing or reconnection clears the counter: a later
       isolated 4201 stays at occurrence 1/2.
 
+### EEBUS library train ship-go 0.7.0 / spine-go 0.8.0 (0.13.2-dev)
+
+First release on the new upstream library versions — full end-to-end
+revalidation, prioritizing everything the bump touches: the mDNS stack
+(`zeroconf/v3`, provider pinned to Go zeroconf), TLS handshake hardening
+(trusted fingerprint checks, session resumption disabled), SPINE partial
+updates / heartbeats, and remote-device state across SHIP reconnections.
+
+- [ ] Add-on start: the SHIP announcement appears
+      (`service started on port 4711 (CEM)`) with NO avahi/dbus error noise
+      and no AppArmor denials for dbus paths (provider is pinned to Go
+      zeroconf; a failing avahi attempt would indicate the pin is lost).
+- [ ] Pairing with a real device still completes end-to-end (the TLS
+      hardening changed the handshake; a device rejected at fingerprint
+      verification would show here).
+- [ ] Discovery + all entity values resume correctly after pairing, and
+      refresh on the next poll ticks (SPINE nested-field merge fix changes
+      the update path for every data point).
+- [ ] A device reboot recovers on its own without re-pairing (remote-device
+      state is now dropped when SHIP replaces a connection — the 0.11.0-dev
+      soak section above must still pass).
+- [ ] Write use cases still route (target temperature, mode select) and the
+      device applies them (`command_result status=ok`).
+
 ## 9. Security posture
 
 - [ ] No secret in the logs after a full run with `log_level: trace`.
