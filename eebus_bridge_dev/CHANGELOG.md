@@ -23,6 +23,43 @@ CI workflow.
 
 _Nothing yet._
 
+## [0.13.2-dev] - 2026-12-10
+
+Upstream EEBUS library release train, superseding the open Dependabot PRs
+[#66](https://github.com/tbazire/homeassistant-addons/pull/66) and
+[#67](https://github.com/tbazire/homeassistant-addons/pull/67). Those PRs
+were not mergeable as-is: they only partially refresh `eebusd/vendor/` (no
+`modules.txt`, no `zeroconf/v3` tree), which fails the vendored Docker build
+(`GOFLAGS=-mod=vendor` errors on inconsistent vendoring). This release does
+the full bump — `go get`, `go mod tidy`, `go mod vendor` — plus the small
+daemon adaptation below.
+
+### Changed
+
+- **`github.com/enbility/ship-go` → v0.7.0** and
+  **`github.com/enbility/spine-go` → v0.8.0** in `eebusd` and the vendored
+  `eebus-go` fork (spine 0.8.0 requires ship 0.7.0 via MVS — the two bumps
+  are inseparable). The fork snapshot already used the spine 0.8.0 APIs
+  (per-device `Device().Events()`), so neither `eebus-go` nor `eebusd`
+  needed any functional change; vet + full test suites pass unchanged.
+  Upstream highlights: spine 0.8.0 fixes nested-field merges on partial
+  updates, sends the first heartbeat immediately, and drops stale
+  remote-device state when SHIP replaces a connection (relevant to the
+  #57-style frozen-entity class); ship 0.7.0 improves handshake
+  conformance, reconnection and duplicate-connection handling, hardens TLS
+  (trusted fingerprint checks, session resumption disabled) and adds mDNS
+  runtime interface monitoring.
+- **mDNS provider pinned to Go zeroconf.** ship-go 0.7.0 defaults to
+  "avahi if available, else zeroconf". The HA add-on container has neither
+  avahi-daemon nor a dbus socket, so the daemon now explicitly selects
+  `MdnsProviderSelectionGoZeroConfOnly` — same provider every release so
+  far used and was validated with, without a failing avahi/dbus attempt on
+  every start. (The mDNS stack itself did change under us: `zeroconf/v2`
+  → `v3.0.0`, `go-avahi` → `v1.1.0`, `miekg/dns` v1.1.73.)
+- Transitive bumps in the eebusd module graph: `golang.org/x/net` v0.58.0,
+  `x/sync` v0.22.0, `x/sys` v0.47.0, `x/mod` v0.38.0, `x/tools` v0.48.0.
+  The **bridge module is untouched** (paho 1.5.2, x/net v0.55.0 stay).
+
 ## [0.13.1-dev] - 2026-11-24
 
 Dependency security release: clears all 12 open Dependabot alerts (all
@@ -1133,7 +1170,8 @@ OHPCF), with an architecture designed to grow without touching the bridge.
 - The code source is intentionally kept identical to the production add-on
   at fork time. Future dev-only changes will be listed here.
 
-[Unreleased]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.1...HEAD
+[Unreleased]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.2...HEAD
+[0.13.2-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.1...dev-v0.13.2
 [0.13.1-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.0...dev-v0.13.1
 [0.13.0-dev]: https://github.com/tbazire/homeassistant-addons/releases/tag/dev-v0.13.0
 [0.12.0-dev]: https://github.com/tbazire/homeassistant-addons/releases/tag/dev-v0.12.0
