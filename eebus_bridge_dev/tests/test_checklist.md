@@ -184,6 +184,11 @@ updates / heartbeats, and remote-device state across SHIP reconnections.
       soak section above must still pass).
 - [ ] Write use cases still route (target temperature, mode select) and the
       device applies them (`command_result status=ok`).
+- [ ] Scheduled ("programmé") zone: a CRHT setpoint write is accepted
+      (`ResultData 0`, `command_result status=ok`) but the gateway's planner
+      keeps governing the zone, and the vendor app's temporary "boost" is
+      not reachable via EEBUS. Switching the room to manual mode makes the
+      write effective (validated on the Saunier Duval SR940).
 
 ## 9. Security posture
 
