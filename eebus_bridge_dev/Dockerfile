@@ -81,20 +81,20 @@ RUN addgroup -S -g 911 eebus \
 COPY --from=eebusd-builder /out/eebusd /usr/local/bin/eebusd
 COPY --from=bridge-builder /out/eebus-bridge /usr/local/bin/eebus-bridge
 
-# s6-overlay service script: run.sh is what HA launches.
+# Native s6-rc service (not the legacy /etc/services.d layout): the add-on is
+# a longrun supervised by s6-rc itself, which delivers SIGTERM to the service
+# process on stop — the legacy compat layer proved unable to do that reliably
+# (no signal reached the bridge, s6-svwait timed out, processes outlived the
+# shutdown and HA flagged the add-on as errored). The `timeout-stop` file
+# (15000 ms) is our graceful-shutdown budget: it covers the daemon teardown
+# (SHIP close + mDNS unannounce, ~5 s worst case) and the bridge's own 10 s
+# cmd.WaitDelay SIGKILL fallback, while staying under the add-on timeout: 30.
+# `dependencies.d/legacy-cont-init` guarantees /data is mounted and HA's
+# cont-init scripts ran before we read options; `user/contents.d/` includes
+# the service in the boot bundle.
 COPY rootfs/ /
-RUN chmod +x /etc/services.d/eebus_bridge/run \
+RUN chmod +x /etc/s6-overlay/s6-rc.d/eebus_bridge/run \
     && chmod +x /usr/local/bin/eebusd /usr/local/bin/eebus-bridge
-
-# Graceful shutdown budget for our legacy longrun (the add-on service).
-# s6-overlay's default (S6_SERVICES_GRACETIME=3000 ms) forces the service
-# down after 3 s — shorter than the daemon's clean teardown (SHIP session
-# close + mDNS unannounce can take ~5 s), so s6 force-killed the bridge
-# mid-teardown (log: s6-svwait: fatal: timed out) and the gateway kept a
-# stale SHIP session: the #57 4201 double-connection loop re-armed itself
-# on the next start. 15 s leaves room for the bridge's own 10 s SIGKILL
-# fallback (cmd.WaitDelay) while staying under the add-on's timeout: 30.
-ENV S6_SERVICES_GRACETIME=15000
 
 # OCI + HA labels.
 LABEL io.hass.name="EEBUS Bridge (Dev)" \

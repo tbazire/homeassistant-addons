@@ -112,11 +112,22 @@ broker, otherwise discovery messages will not reach the instance.
    begins pairing / scanning.
 
 ### Stop (SIGTERM from HA)
-1. `eebus-bridge` receives SIGTERM, propagates it to the `eebusd` subprocess.
-2. `eebusd` tears down the SHIP hub (including mDNS announcement — important,
+1. The add-on is a **native s6-rc longrun** (since 0.13.5-dev — previously the
+   legacy `/etc/services.d` layout, whose compat layer failed to deliver
+   SIGTERM at all: the bridge never saw the signal, s6's `s6-svwait` timed
+   out, processes outlived the shutdown and HA flagged the add-on as
+   errored). s6-rc delivers SIGTERM to `eebus-bridge` and waits up to
+   `timeout-stop` = 15 s.
+2. `eebus-bridge` receives SIGTERM (warn log trail: `received signal`,
+   `stopping eebusd (SIGTERM, 10s shutdown budget)`), propagates it to the
+   `eebusd` subprocess.
+3. `eebusd` tears down the SHIP hub (including mDNS announcement — important,
    otherwise the device keeps trying to reach a ghost).
-3. `eebus-bridge` disconnects from MQTT cleanly (LWT retained = offline).
-4. s6-overlay reaps the processes.
+4. `eebus-bridge` disconnects from MQTT cleanly (LWT retained = offline),
+   logs `add-on shutdown complete (elapsed=…)` and exits.
+5. s6-rc reaps the service. If teardown ever hung, the bridge's own
+   `cmd.WaitDelay` (10 s) SIGKILL fallback fires first; s6's 15 s budget is
+   the outer bound — both stay under the add-on `timeout: 30`.
 
 ### Crash of `eebusd`
 1. `eebus-bridge` detects subprocess exit, restarts `eebusd` (up to 3 times
