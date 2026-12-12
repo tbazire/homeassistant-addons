@@ -23,6 +23,27 @@ CI workflow.
 
 _Nothing yet._
 
+## [0.13.4-dev] - 2026-12-12
+
+### Fixed
+
+- **The s6 stop budget now covers the graceful teardown.** The SIGTERM
+  delivery of 0.13.3-dev was only half of the story: s6-overlay's default
+  `S6_SERVICES_GRACETIME` (3000 ms) forces the legacy longrun down after
+  3 s — shorter than the daemon's clean teardown (SHIP session close +
+  mDNS unannounce can take ~5 s), so stops still logged
+  `s6-svwait: fatal: timed out` and the bridge could be force-killed
+  mid-teardown, re-arming the #57 wedged-session loop. The image now sets
+  `S6_SERVICES_GRACETIME=15000`, which leaves room for the bridge's own
+  10 s SIGKILL fallback (cmd.WaitDelay) while staying under the add-on's
+  `timeout: 30`.
+- The shutdown trail is now visible at the default `log_level`:
+  `received signal, shutting down`, `stopping eebusd (SIGTERM, 10s
+  shutdown budget)`, `eebusd stopped (shutdown)` and
+  `add-on shutdown complete (elapsed=…)` are logged at warn — they are the
+  evidence the gateway session closed cleanly (no 4201 loop on the next
+  start) and were previously invisible at the default level.
+
 ## [0.13.3-dev] - 2026-12-12
 
 ### Fixed
@@ -1196,7 +1217,8 @@ OHPCF), with an architecture designed to grow without touching the bridge.
 - The code source is intentionally kept identical to the production add-on
   at fork time. Future dev-only changes will be listed here.
 
-[Unreleased]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.3...HEAD
+[Unreleased]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.4...HEAD
+[0.13.4-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.3...dev-v0.13.4
 [0.13.3-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.2...dev-v0.13.3
 [0.13.2-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.1...dev-v0.13.2
 [0.13.1-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.0...dev-v0.13.1

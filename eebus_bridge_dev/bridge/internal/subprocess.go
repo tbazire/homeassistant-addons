@@ -73,7 +73,10 @@ func (s *Subprocess) Run(parent context.Context, maxRestarts int, onStdout func(
 		// SIGKILL fallback if teardown hangs (10s, well under the add-on's
 		// timeout: 30).
 		cmd.Cancel = func() error {
-			s.logger.Info("stopping eebusd (SIGTERM, 10s shutdown budget)")
+			// Warn (not Info) so the shutdown trail stays visible at the
+			// add-on's default log_level — it is the evidence the gateway
+			// session closed cleanly (no 4201 loop on the next start).
+			s.logger.Warn("stopping eebusd (SIGTERM, 10s shutdown budget)")
 			return cmd.Process.Signal(syscall.SIGTERM)
 		}
 		cmd.WaitDelay = 10 * time.Second
@@ -136,7 +139,7 @@ func (s *Subprocess) Run(parent context.Context, maxRestarts int, onStdout func(
 
 		if ctx.Err() != nil {
 			// We were asked to stop. Treat the exit as graceful regardless.
-			s.logger.Info("eebusd stopped (shutdown)")
+			s.logger.Warn("eebusd stopped (shutdown)")
 			return nil
 		}
 

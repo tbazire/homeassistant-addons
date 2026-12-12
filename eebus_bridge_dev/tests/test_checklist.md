@@ -219,6 +219,14 @@ updates / heartbeats, and remote-device state across SHIP reconnections.
   > entirely, which wedged the gateway's SHIP session and re-armed the 4201
   > double-connection loop on the next start. Watch for the daemon log line
   > `service shut down` on stop.
+  >
+  > 0.13.4-dev: the stop must ALSO complete without
+  > `s6-svwait: fatal: timed out` — that line meant s6's 3 s legacy grace
+  > (S6_SERVICES_GRACETIME) force-killed the bridge mid-teardown. The image
+  > now grants 15 s. Expected warn trail at the default log level:
+  > `received signal, shutting down` → `stopping eebusd (SIGTERM, 10s
+  > shutdown budget)` → `eebusd stopped (shutdown)` → `add-on shutdown
+  > complete (elapsed=…)`.
 - [ ] MQTT LWT publishes `offline` (if configured).
 
 ## 11. Image signing (release only)
