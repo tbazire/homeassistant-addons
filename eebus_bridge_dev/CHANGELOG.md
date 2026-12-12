@@ -21,6 +21,24 @@ CI workflow.
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [0.13.3-dev] - 2026-12-12
+
+### Fixed
+
+- **The daemon now shuts down gracefully when the add-on is stopped or
+  rebooted.** The bridge supervised `eebusd` with `exec.CommandContext`,
+  whose default cancellation is SIGKILL: on every add-on stop the daemon was
+  killed without running its clean teardown, so the SHIP session was closed
+  abruptly and the gateway kept it as a stale session — the #57
+  double-connection (4201) loop re-armed itself on the very next start, and
+  the mDNS announcement outlived the container. The bridge now delivers
+  SIGTERM so the daemon tears down (clean SHIP close, mDNS unannounce),
+  with a 10-second SIGKILL fallback if teardown ever hangs — well under the
+  add-on's `timeout: 30`. Regression tests pin the SIGTERM delivery and the
+  bounded restart budget.
+
 ### Documentation
 
 - Write commands: document the scheduled-vs-manual zone behaviour validated
@@ -1178,7 +1196,8 @@ OHPCF), with an architecture designed to grow without touching the bridge.
 - The code source is intentionally kept identical to the production add-on
   at fork time. Future dev-only changes will be listed here.
 
-[Unreleased]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.2...HEAD
+[Unreleased]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.3...HEAD
+[0.13.3-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.2...dev-v0.13.3
 [0.13.2-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.1...dev-v0.13.2
 [0.13.1-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.0...dev-v0.13.1
 [0.13.0-dev]: https://github.com/tbazire/homeassistant-addons/releases/tag/dev-v0.13.0
