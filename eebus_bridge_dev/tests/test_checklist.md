@@ -213,6 +213,12 @@ updates / heartbeats, and remote-device state across SHIP reconnections.
       within `timeout` (30s).
 - [ ] After stop, mDNS no longer announces the add-on (check with
       `avahi-browse -art | grep -i eebus`).
+
+  > 0.13.3-dev: these two items finally hold — the bridge used to SIGKILL
+  > the daemon on stop (exec.CommandContext default), skipping the teardown
+  > entirely, which wedged the gateway's SHIP session and re-armed the 4201
+  > double-connection loop on the next start. Watch for the daemon log line
+  > `service shut down` on stop.
 - [ ] MQTT LWT publishes `offline` (if configured).
 
 ## 11. Image signing (release only)
