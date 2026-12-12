@@ -18,6 +18,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -62,6 +63,23 @@ func (s *Subprocess) Run(parent context.Context, maxRestarts int, onStdout func(
 		}
 
 		cmd := exec.CommandContext(ctx, s.binPath, s.args...)
+		// Graceful shutdown: on context cancellation (add-on stop/reboot) the
+		// CommandContext default is SIGKILL, which skips the daemon's clean
+		// teardown entirely — the SHIP session dies without a close and the
+		// gateway wedges it (the #57 double-connection loop on the next
+		// start), and the mDNS announcement stays live after the container is
+		// gone. Deliver SIGTERM instead so eebusd runs its shutdown path
+		// (mDNS teardown, clean SHIP close), with WaitDelay as the bounded
+		// SIGKILL fallback if teardown hangs (10s, well under the add-on's
+		// timeout: 30).
+		cmd.Cancel = func() error {
+			// Warn (not Info) so the shutdown trail stays visible at the
+			// add-on's default log_level — it is the evidence the gateway
+			// session closed cleanly (no 4201 loop on the next start).
+			s.logger.Warn("stopping eebusd (SIGTERM, 10s shutdown budget)")
+			return cmd.Process.Signal(syscall.SIGTERM)
+		}
+		cmd.WaitDelay = 10 * time.Second
 		// Pipe stdout (data) and stderr (logs) separately.
 		stdout, err := cmd.StdoutPipe()
 		if err != nil {
@@ -121,7 +139,7 @@ func (s *Subprocess) Run(parent context.Context, maxRestarts int, onStdout func(
 
 		if ctx.Err() != nil {
 			// We were asked to stop. Treat the exit as graceful regardless.
-			s.logger.Info("eebusd stopped (shutdown)")
+			s.logger.Warn("eebusd stopped (shutdown)")
 			return nil
 		}
 
@@ -143,20 +161,6 @@ func (s *Subprocess) Run(parent context.Context, maxRestarts int, onStdout func(
 		consecutiveFailures = 0
 		s.logger.Info("eebusd exited cleanly, restarting")
 	}
-}
-
-// Stop signals the subprocess to terminate gracefully. Called by the
-// orchestrator on SIGTERM.
-func (s *Subprocess) Stop() {
-	s.mu.Lock()
-	cancel := s.cancel
-	cmd := s.cmd
-	s.mu.Unlock()
-	if cmd != nil && cmd.Process != nil {
-		// SIGTERM first; eebusd handles it and tears down mDNS.
-		_ = cmd.Process.Signal(os.Interrupt)
-	}
-	_ = cancel
 }
 
 // WriteStdin writes one line to the child's stdin. The caller MUST pass a

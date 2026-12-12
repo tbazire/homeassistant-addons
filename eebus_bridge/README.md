@@ -3,8 +3,14 @@
 
 # EEBUS Bridge
 
-[![Version](https://img.shields.io/badge/version-0.4.0-41BDF5.svg)](./config.yaml)
+[![Channel](https://img.shields.io/badge/channel-stable-brightgreen.svg)](./config.yaml)
+[![Version](https://img.shields.io/badge/version-0.7.0-41BDF5.svg)](./config.yaml)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](../LICENSE)
+
+> 💡 A **development channel** of this add-on exists:
+> **[EEBUS Bridge (Dev)](../eebus_bridge_dev)** previews upcoming changes
+> before they are validated on a real device and released here. The two
+> add-ons are mutually exclusive (see below).
 
 A generic EEBUS bridge for Home Assistant. It pairs with **any** EEBUS-capable
 device on your local network — heat pumps, wallboxes, inverters, energy
@@ -13,10 +19,9 @@ managers — and exposes its measurements as native Home Assistant sensors via
 
 > Works with: Saunier Duval/Vaillant VR920, and any device implementing the EEBUS SHIP/SPINE standard.
 
-## ⚠️ Mutually exclusive with the dev channel add-on
+## ⚠️ Mutually exclusive with the dev add-on
 
-The production add-on and the [development channel](../eebus_bridge_dev)
-share the same internal identifiers by design:
+The production and dev add-ons share the same internal identifiers by design:
 
 - the **SHIP TCP port** `4711`,
 - the **MQTT ClientID** `eebus-bridge`,
@@ -33,8 +38,8 @@ before starting this one (and vice-versa).
 
 ```
 ┌───────────────┐   SHIP/SPINE    ┌──────────────────┐   MQTT    ┌──────────────┐
-│ EEBUS device  │ ◄─────────────► │   eebus_bridge   │ ────────► │ Home Assistant
-│ (heat pump…)  │   mDNS + TLS    │     (add-on)     │  discovery│  (sensors)   │
+│ EEBUS device  │ ◄─────────────► │ eebus_bridge │ ────────► │ Home Assistant
+│ (heat pump…)  │   mDNS + TLS    │  (add-on, dev)   │  discovery│  (sensors)   │
 └───────────────┘                 └──────────────────┘           └──────────────┘
 ```
 
@@ -53,8 +58,7 @@ before starting this one (and vice-versa).
 - An EEBUS-capable device on the **same LAN** as Home Assistant.
 - The device must allow pairing with a new CEM (some devices limit the number
   of simultaneous pairings — consult its manual).
-- The **dev** channel add-on must be **stopped** if you have it installed
-  (see above).
+- The **production** EEBUS Bridge add-on must be **stopped** (see above).
 
 ## Installation
 
@@ -64,7 +68,7 @@ In Home Assistant, go to **Supervisor → Add-on Store → ⋯ → Repositories*
 add this repo: `https://github.com/tbazire/homeassistant-addons`.
 
 The add-ons from this repository now appear in the store. Search for **eebus**
-and install **EEBUS Bridge**. Then:
+and install **EEBUS Bridge (Dev)**. Then:
 
 1. Configure the add-on (see below).
 2. Start it. The first start generates a SHIP certificate and persists it in
@@ -74,13 +78,14 @@ and install **EEBUS Bridge**. Then:
 
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
-| `log_level` | enum | `warning` | Log verbosity: `trace`, `debug`, `info`, `warning`, `error`. `debug`/`trace` also log every MQTT message exchanged with the broker. |
-| `poll_interval` | int (seconds) | `30` | How often `eebusd` proactively re-reads each entity. `0` = subscription-only. |
+| `log_level` | enum | `info` | Log verbosity: `trace`, `debug`, `info`, `warning`, `error`. |
+| `poll_interval` | int (seconds) | `60` | How often `eebusd` proactively re-reads each entity. `0` = subscription-only. |
+| `sensors.force_update` | bool | `false` | Record a sensor update in HA on **every** publish, even when the value is unchanged (HA ignores identical states by default). See [Sensor update cadence](#sensor-update-cadence). |
 | `pairing.auto_accept` | bool | `false` | Auto-trust any incoming pairing request. Insecure — enable only on a trusted network during first pairing. |
 | `pairing.remote_ski` | hex (40 chars) | `""` | SKI of a specific device to pair with. Leave empty to rely on auto-discovery. |
 | `pairing.secret` | password | `""` | Optional SHIP pairing secret (hex), enables listener pairing mode. |
-| `eebusd.brand` | string | `HomeAssistant` | mDNS brand name announced by the add-on. |
-| `eebusd.model` | string | `BridgeHA` | mDNS model name. |
+| `eebusd.brand` | string | `EEBusBridge` | mDNS brand name announced by the add-on. |
+| `eebusd.model` | string | `Bridge-1` | mDNS model name. |
 | `eebusd.serial` | string | `bridge-0001` | Serial number. **Must be unique on the network.** |
 | `eebusd.vendor` | string | `EBRG` | EEBUS vendor code (3+ characters). |
 | `eebusd.port` | port | `4711` | Local TCP port for inbound SHIP connections. |
@@ -98,6 +103,25 @@ and install **EEBUS Bridge**. Then:
 
 By default the MQTT broker is resolved automatically from the Home Assistant
 Supervisor (the Mosquitto add-on) — you do not need to configure anything.
+
+### Sensor update cadence
+
+The add-on publishes every value it reads **immediately** — each poll reply
+and each device-pushed update goes to MQTT right away, with no throttling and
+no publish interval of its own. `poll_interval` is the only proactive cycle.
+
+If sensors in HA still appear to update more slowly than `poll_interval`
+(e.g. every 60s with `poll_interval: 30`), that is Home Assistant, not the
+add-on: HA ignores a state publish identical to the current one, so
+`last_updated` only moves when the device produces a **new** value. Most HVAC
+gateways (Vaillant, Saunier Duval…) refresh their measurements at their own
+cadence — commonly 60s — no matter how often you poll them. Verify with
+`mosquitto_sub -t 'eebus/#' -v` (or `log_level: debug`): publishes arrive at
+poll cadence even between visible HA updates.
+
+Enable `sensors.force_update` to make HA record every publish as an update.
+Caveat: static sensors (serial, firmware) then also log an update at every
+poll, which grows the recorder database.
 
 ### External MQTT broker
 
@@ -159,7 +183,7 @@ re-pair. Keep backups.
   >1024), no `net_raw`, no `sys_admin`. See [`apparmor.txt`](./apparmor.txt).
 - **Container images are signed with Cosign** — verify with:
   ```
-  cosign verify ghcr.io/tbazire/eebus-bridge:0.4.0
+  cosign verify ghcr.io/tbazire/eebus-bridge:0.7.0
   ```
 
 ## Controlling devices (write commands)
@@ -177,11 +201,11 @@ itself* advertises over SPINE, not a hardcoded list. Four are shipped:
   `abort`, filtered by device capability) plus a read-only `process_state`
   sensor and companion sensors (requested/max power, start time, minimal
   run/pause durations, pausable/stoppable).
-- **HVAC** (domestic hot water + room heating): on devices exposing the EEBUS
-  HVAC features, a `water_heater` entity is composed for each **DHW circuit**
-  (current temperature, target temperature, operation mode) and
-  climate-style controls for each **HVAC room** (operation mode via a
-  `select` — rendered as a `switch` when only on/off is supported — plus the
+- **HVAC** (domestic hot water + room heating, 0.4.0): on devices
+  exposing the EEBUS HVAC features, a `water_heater` entity is composed for
+  each **DHW circuit** (current temperature, target temperature, operation
+  mode) and climate-style controls for each **HVAC room** (operation mode via
+  a `select` — rendered as a `switch` when only on/off is supported — plus the
   target temperature as a `number`). Semantic sensors (DHW/room/outdoor
   temperature, operation modes, one-time DHW overrun) appear alongside.
   Activation is pure standard EEBUS negotiation: the device must announce the
@@ -196,15 +220,16 @@ itself* advertises over SPINE, not a hardcoded list. Four are shipped:
   entity reflects the device-reported limit. The slider's `max` reflects the
   device's nominal max when advertised, otherwise a fallback ceiling applies
   (`write.lpc_max_limit_w`, default 25000 W); the device rejects out-of-range
-  values via SPINE. Read-only sensors (current consumption limit, failsafe
-  power limit, nominal max, failsafe duration) are also exposed alongside it.
+  values via SPINE. Read-only sensors (current
+  consumption limit, failsafe power limit, nominal max, failsafe duration) are
+  also exposed alongside it.
 
 | Use case | Typical device | HA entity | Status |
 |----------|----------------|-----------|--------|
 | OHPCF | Heat pumps | `button` ×4 + `sensor` (process_state) | ✅ shipped |
 | LPC | Heat pumps, wallboxes, controllable loads | `number` (W limit) | ✅ shipped |
-| HVAC CDT/CDSF | DHW circuits (heat pumps, boilers) | `water_heater` (composed) | ✅ shipped |
-| HVAC CRHT/CRHSF | HVAC rooms | `number` (setpoint) + `select`/`switch` (mode) | ✅ shipped |
+| HVAC CDT/CDSF | DHW circuits (heat pumps, boilers) | `water_heater` (composed) | ✅ shipped (validated on device) |
+| HVAC CRHT/CRHSF | HVAC rooms | `number` (setpoint) + `select`/`switch` (mode) | ✅ shipped (validated on device) |
 | LPP | Inverters | `number` (W limit) | 🚧 planned |
 | OPEV / OSCEV | Wallboxes | `number` / `select` | 🚧 planned |
 
@@ -224,18 +249,19 @@ pipeline, the configuration knobs, and per-use-case details.
 | Pairing fails / denied | Device already has its max CEM count | Remove an old CEM on the device's UI, then retry. |
 | Pairing lost after restart | Persistent `/data` was wiped | Restore from backup, or re-pair (a new cert was generated). |
 | No sensors in HA | MQTT broker not available | Install the Mosquitto add-on, or set a broker in the add-on config. |
-| MQTT client disconnected | Dev add-on is also running | Stop the dev EEBUS Bridge add-on (mutually exclusive — see above). |
+| MQTT client disconnected | Prod add-on is also running | Stop the production EEBUS Bridge add-on (mutually exclusive — see above). |
 | Measurements stuck | Device is pull-only and `poll_interval = 0` | Set `poll_interval` to e.g. `60`. |
 | Entities don't update (external broker) | Bridge and HA watch different brokers, or discovery prefix mismatch | Set `log_level: debug`: `mqtt publish` lines show every message sent. If they appear without errors, HA's MQTT integration must point at the same broker (and `discovery_prefix` must match). |
+| Sensor updates appear slower than `poll_interval` | HA ignores identical states; the device only produces new values at its own cadence | Expected behaviour — see [Sensor update cadence](#sensor-update-cadence). Enable `sensors.force_update` to record every publish. |
 
 For deeper diagnostics see [`DOCS.md`](./DOCS.md).
 
 ## Reporting bugs
 
 If you hit a bug or an unexpected behavior, please open an issue at
-<https://github.com/tbazire/homeassistant-addons/issues> and mention that
-you are running the **production** add-on (slug `eebus_bridge`), with the
-version from the add-on page.
+<https://github.com/tbazire/homeassistant-addons/issues> and mention your
+add-on version (visible in the HA add-on panel). Pre-release testing happens
+on the **dev** channel (slug `eebus_bridge_dev`).
 
 ## License
 

@@ -22,7 +22,7 @@
 #   https://developers.home-assistant.io/docs/add-ons/configuration
 
 name: EEBUS Bridge
-version: "0.6.0"
+version: "0.7.0"
 slug: eebus_bridge
 description: >-
   Generic EEBUS bridge. Pairs with any EEBUS device on the local network
@@ -50,6 +50,8 @@ services:
 options:
   log_level: "warning"
   poll_interval: "30"
+  sensors:
+    force_update: false
   pairing:
     auto_accept: false
     remote_ski: ""
@@ -79,6 +81,8 @@ options:
 schema:
   log_level: list(trace|debug|info|warning|error)
   poll_interval: int(1,86400)?
+  sensors:
+    force_update: bool
   pairing:
     auto_accept: bool
     remote_ski: str

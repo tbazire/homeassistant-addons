@@ -1,7 +1,7 @@
 <!-- SPDX-License-Identifier: Apache-2.0 -->
 <!-- SPDX-FileCopyrightText: 2026 Tommy Bazire -->
 
-# EEBUS Bridge — Technical documentation
+# EEBUS Bridge (Dev) — Technical documentation
 
 This document is for integrators and contributors. For end-user instructions
 see [`README.md`](./README.md).
@@ -66,7 +66,7 @@ a single Home Assistant **device**.
 
 ```
 Discovery   homeassistant/sensor/eebus_bridge/<unique_id>/config   (retained)
-State       <mqtt.prefix>/<ski>/<entity>/<id>/state                (retained, since 0.5.1)
+State       <mqtt.prefix>/<ski>/<entity>/<id>/state                (retained, since 0.6.0)
 ```
 
 `unique_id` is stable and derived from `ski + entity + measurement_id`, so a
@@ -112,11 +112,22 @@ broker, otherwise discovery messages will not reach the instance.
    begins pairing / scanning.
 
 ### Stop (SIGTERM from HA)
-1. `eebus-bridge` receives SIGTERM, propagates it to the `eebusd` subprocess.
-2. `eebusd` tears down the SHIP hub (including mDNS announcement — important,
+1. The add-on is a **native s6-rc longrun** (since 0.7.0 — previously the
+   legacy `/etc/services.d` layout, whose compat layer failed to deliver
+   SIGTERM at all: the bridge never saw the signal, s6's `s6-svwait` timed
+   out, processes outlived the shutdown and HA flagged the add-on as
+   errored). s6-rc delivers SIGTERM to `eebus-bridge` and waits up to
+   `timeout-stop` = 15 s.
+2. `eebus-bridge` receives SIGTERM (warn log trail: `received signal`,
+   `stopping eebusd (SIGTERM, 10s shutdown budget)`), propagates it to the
+   `eebusd` subprocess.
+3. `eebusd` tears down the SHIP hub (including mDNS announcement — important,
    otherwise the device keeps trying to reach a ghost).
-3. `eebus-bridge` disconnects from MQTT cleanly (LWT retained = offline).
-4. s6-overlay reaps the processes.
+4. `eebus-bridge` disconnects from MQTT cleanly (LWT retained = offline),
+   logs `add-on shutdown complete (elapsed=…)` and exits.
+5. s6-rc reaps the service. If teardown ever hung, the bridge's own
+   `cmd.WaitDelay` (10 s) SIGKILL fallback fires first; s6's 15 s budget is
+   the outer bound — both stay under the add-on `timeout: 30`.
 
 ### Crash of `eebusd`
 1. `eebus-bridge` detects subprocess exit, restarts `eebusd` (up to 3 times
@@ -133,7 +144,7 @@ detailed discovery, while ship-go's hub re-establishes the connection by
 itself — no add-on restart needed.
 
 Everything bound to the previous connection generation must follow, and since
-0.5.0 it does:
+0.6.0 it does:
 
 1. The disconnection arrives as a SPINE `DeviceChange+Remove` event carrying
    the dead device object. The scanner drops its tracker for that SKI (feature
@@ -145,7 +156,7 @@ Everything bound to the previous connection generation must follow, and since
    older generation, then the scan and the `EntityChange+Add` events rebuild
    helpers and pollers on the new generation.
 
-Before 0.5.0, steps 1–2 did not exist: after the first reconnection the
+Before 0.5.0, step 1–2 did not exist: after the first reconnection the
 scanner kept reading through helpers bound to the dead generation, so entities
 froze with the last known values while the EEBUS exchange itself stayed alive
 in the logs — the "works for days, then freezes" bug. The log line
@@ -198,14 +209,16 @@ human noticed.
 | Nothing happens at startup | Add-on logs (stderr of `eebusd`). Set `log_level: trace`. |
 | Pairing stuck | `pairing state [...]` log lines. The device's own UI may also show the handshake. |
 | Measurements not updating | Set `poll_interval: 30`; check the device is online; check MQTT messages with `mosquitto_sub -t 'eebus/#' -v`, or set `log_level: debug` to see every published message in the add-on log. |
-| Entities frozen for days while EEBUS traffic continues in the log | This was the missing SHIP-reconnection rebind, fixed in 0.5.0 (see *Lifecycle → SHIP reconnection*). On this version, each reconnection logs `remote device generation gone … scan state dropped for rebind` and values resume on their own; if you still see the freeze, capture the log around `remote service CONNECTED` and report it. |
-| A sensor shows an implausible value (e.g. 0 °C) that never changes | The device may be reporting that data point as invalid: SPINE carries a `valueState` per value, and some devices keep `error` with a placeholder number on a data point they cannot measure (observed on a Vaillant VR921 room temperature). Since 0.5.1 such values are **skipped** — the sensor stays `unknown` until the device reports a valid value, and each skip logs `skip measurement id=… valueState=…` at debug. Before 0.5.1 the raw number was published as a real reading. |
+| Sensors update slower than `poll_interval` (e.g. every 60s with a 30s poll) | Not a throttle in the add-on — there is none. HA ignores a state publish identical to the current one, so `last_updated` only moves when the device produces a **new** value, and HVAC gateways refresh their measurements at their own cadence (commonly 60s). The add-on publishes immediately on every poll reply and device push (`mosquitto_sub -t 'eebus/#' -v` proves it). To record every publish anyway, enable `sensors.force_update` (0.7.0). |
+| Entities frozen for days while EEBUS traffic continues in the log | This was the missing SHIP-reconnection rebind, fixed in 0.6.0 (see *Lifecycle → SHIP reconnection*). On this version, each reconnection logs `remote device generation gone … scan state dropped for rebind` and values resume on their own; if you still see the freeze, capture the log around `remote service CONNECTED` and report it. |
 | Log shows `websocket: close 4201: Double connection` and pairing loops | The device still holds a stale SHIP session and rejects every reconnection. Since 0.6.0 the daemon detects the loop and restarts itself (see *Lifecycle → SHIP double-connection loop*): expect `SHIP double connection close (4201) from <ski> (occurrence 1/2)`, then `unrecoverable condition — restarting daemon: SHIP double-connection loop …`, then a fresh `starting eebusd` from the bridge. If the loop survives several restarts, power-cycle the device — its session is wedged beyond what a reset from our side can clear. |
+| A sensor shows an implausible value (e.g. 0 °C) that never changes | The device may be reporting that data point as invalid: SPINE carries a `valueState` per value, and some devices keep `error` with a placeholder number on a data point they cannot measure (observed on a Vaillant VR921 room temperature). Since 0.5.1 such values are **skipped** — the sensor stays `unknown` until the device reports a valid value, and each skip logs `skip measurement id=… valueState=…` at debug. Before 0.5.1 the raw number was published as a real reading. |
 | MQTT traffic in detail | Set `log_level: debug` (or `trace`): every outgoing publish (`mqtt publish`), subscription (`mqtt subscribe`) and incoming message (`mqtt recv`) is logged with topic and payload — no direct access to the broker needed. `state publish skipped` lines mark values the mapper deliberately did not publish (e.g. button components, which have no state). |
 | External broker unreachable | Check `mqtt.host`/`port`/credentials in the add-on config; for TLS brokers set `mqtt.ssl: true` (and usually port `8883`). The add-on log shows which broker was resolved at startup. |
 | HA sensors missing | Confirm discovery messages: `mosquitto_sub -t 'homeassistant/sensor/eebus_bridge/#' -v`. |
 | Wrong device name in HA | The `manufacturer` kind provides brand/model. If missing, the device exposes no DeviceClassification server feature. |
 | Write command has no effect | `write.enable` must be `true` and the per-use-case toggle (`write.lpc_enabled` / `write.ohpcf_enabled` / `write.hvac_enabled`) too. Confirm the entity appears as a button/number/select in HA and check the bridge log for `command result status=error`. The device may simply not support the requested action (e.g. a compressor that is not pausable, a mode not related to the DHW system function). |
+| Setpoint write returns `status=ok` but the heat pump does nothing | Two normal cases (validated on a Saunier Duval SR940, 2026-12): (1) the written setpoint is **below the room's current temperature** — no heating call is expected (writing 17 °C into a 19 °C room keeps the compressor off); (2) the zone runs in **scheduled ("programmé") mode** — the gateway's planner governs the zone, and the temporary "boost" override its own app offers is a vendor-application feature the SPINE use cases do not carry. Switch the room to manual mode via the mode `select` (CRHSF) and write a setpoint above ambient temperature — the setpoint then applies and the device heats. |
 
 ## Write commands (control entities)
 
@@ -253,18 +266,40 @@ HA UI ──► MQTT command_topic ──► eebus-bridge ──► stdin NDJSON
 ### Per-use-case toggles
 
 `write.enable` is only the **master switch**: it opens the
-control channel, but it does not activate any use case by itself. Each use
+control channel, but it no longer activates any use case by itself. Each use
 case has its own toggle (`write.lpc_enabled`, `write.ohpcf_enabled`, and
-`write.hvac_enabled` for the whole HVAC set), and all
-default to `false`. A use case is bound, announced to the device, and exposed
+`write.hvac_enabled` for the whole HVAC set), and all default to `false`. A use case is bound, announced to the device, and exposed
 in Home Assistant **only** when its toggle is `true`.
 
-This is deliberate: the shipped use cases control different physical
-quantities (a power limit, a heat-pump compressor, domestic hot water and
-room heating), and a user who only wants one should not have the others
-silently exposed. A disabled use case
+| Use case | Full name | Applies to | HA surface | Action |
+|----------|-----------|------------|------------|--------|
+| **LPC** | Limitation of Power Consumption | Any controllable system exposing `LoadControl` (heat pumps, wallboxes, inverters, batteries, sub-meters) | `number` | power limit in W (set / clear) |
+| **CDT** | Configuration of DHW Temperature | DHW circuits (heat pumps, boilers) | composes the `water_heater` | target temperature (°C) |
+| **CDSF** | Configuration of DHW System Function | DHW circuits | composes the `water_heater` | operation mode (auto/on/off/eco) |
+| **CRHT** | Configuration of Room Heating Temperature | HVAC rooms | `number` | room setpoint (°C) |
+| **CRHSF** | Configuration of Room Heating System Function | HVAC rooms | `select` (or `switch` when only on/off) | heating mode (auto/on/off/eco) |
+
+A disabled use case
 leaves no trace — no HA entity, no command topic, no sensor — because the
 daemon skips it before it can subscribe to any SPINE event.
+
+#### Scheduled vs manual zones (validated on a Saunier Duval SR940)
+
+For HVAC rooms, the gateway's own planning decides what a setpoint write
+does — a SPINE-level success does not always mean a visible heating call:
+
+- **Manual mode** — a CRHT setpoint write applies immediately: the device
+  stores the value (`ResultData 0`, `command_result status=ok`) and heats
+  toward it once the setpoint is above the room's measured temperature.
+- **Scheduled ("programmé") mode** — the write is still accepted at SPINE
+  level, but the planner keeps governing the zone: the effective setpoint
+  follows the time programme, not the written value. The temporary "boost"
+  override that the vendor's own app offers on programmed zones is a
+  vendor-application feature outside the SPINE use cases and is not
+  reachable through EEBUS. Switch the room to manual mode (CRHSF `select`)
+  for EEBUS writes to take effect.
+- A setpoint **below** the room's current temperature never produces a
+  heating call — correct behaviour, not a failed write.
 
 **Example — control a heat pump only (OHPCF), no power-limit surface:**
 
@@ -338,7 +373,7 @@ become active:
   single `water_heater` entity per DHW circuit — current temperature, target
   temperature (with the device-advertised min/max), operation modes. The
   one-time DHW overrun (CDSF scenarios 2/3) is exposed read-only for now (a
-  sensor via MDSF); the start/stop controls may follow in a later release.
+  sensor via MDSF); the start/stop controls may follow after field feedback.
 - **HVAC room → climate-style controls**: a `select` for the heating mode
   (rendered as a `switch` when the supported set is exactly on/off) and a
   `number` for the room setpoint, plus the semantic temperature sensors.
@@ -359,10 +394,11 @@ The water heater's single target temperature is written for the circuit's
 **current** operation mode (resolved through CDSF) and fails closed while the
 mode is unknown — the add-on never guesses a mode.
 
-> ℹ️ Which semantic sensors appear depends on the measurement descriptions the
-> device actually announces (e.g. flow/return temperature scopes vary per
-> vendor). Run with `log_level: debug` and check the `desc id=… type=… scope=…`
-> inventory lines if a sensor you expect is missing.
+> 🧪 **Field validation wanted (0.6.0):** the exact description inventory
+> (flow temperature / return temperature scopes, overrun status values) varies
+> per vendor. Run with `log_level: debug` on a real device and report the
+> `desc id=… type=… scope=…` lines and the emitted `uc_signal` lines so the
+> mapping can be confirmed before the production migration.
 
 ### OHPCF example (heat pump)
 
@@ -485,7 +521,8 @@ list of mandatory rules. In short:
   and the bashio reads of `/data/options.json`, which HA writes `0600
   root:root`) run as root; `run.sh` then drops to `eebus` via
   `s6-setuidgid` before exec-ing `eebus-bridge`, so neither the bridge nor its
-  `eebusd` child subprocess ever runs as root.
+  `eebusd` child subprocess ever runs as root. (Dev-channel hardening ahead of
+  the production add-on.)
 - AppArmor is enabled (`apparmor: true`) and the add-on ships a **custom
   profile** ([`apparmor.txt`](./apparmor.txt)) instead of HA's default. The
   single-profile policy grants only the s6-overlay v3 supervision paths, the

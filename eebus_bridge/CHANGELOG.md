@@ -10,6 +10,79 @@ Versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 _Nothing yet._
 
+## [0.7.0] - 2026-12-12
+
+Migration of the dev channel (`0.13.2-dev` … `0.14.0-dev`, validated on a
+real device — Saunier Duval SR940) to the production add-on.
+
+### Added
+
+- **`sensors.force_update` option** (off by default,
+  [#73](https://github.com/tbazire/homeassistant-addons/issues/73)): when
+  enabled, every sensor discovery payload carries HA's `force_update` flag,
+  so HA records a state update on **every** MQTT publish even when the value
+  is unchanged — sensors then refresh at poll cadence instead of at the
+  device's own value-change cadence (commonly 60 s on HVAC gateways,
+  regardless of `poll_interval`). The README's new *Sensor update cadence*
+  section documents the underlying behaviour (HA skips identical states;
+  the add-on has no publish throttle — every poll reply and device push goes
+  to MQTT immediately).
+
+### Fixed
+
+- **The add-on is now a native s6-rc service** (layout of the official
+  Grafana add-on) instead of the legacy `/etc/services.d` compat layout.
+  Device validation of the dev channel proved the legacy layer never
+  delivered SIGTERM to the bridge at stop: no shutdown log trail, s6 wait
+  timeout, daemon processes outliving the shutdown, add-on flagged errored —
+  and the wedged gateway SHIP session re-armed the #57 double-connection
+  (4201) loop on the next start. As a native longrun, the service gets
+  s6-rc supervision with a per-service `timeout-stop` (15 s — covering the
+  daemon teardown and the bridge's 10 s `cmd.WaitDelay` fallback, under the
+  add-on `timeout: 30`).
+- **The daemon now shuts down gracefully when the add-on is stopped or
+  rebooted.** The bridge supervised `eebusd` with `exec.CommandContext`,
+  whose default cancellation is SIGKILL: on every add-on stop the daemon was
+  killed without running its clean teardown, so the SHIP session was closed
+  abruptly and the gateway kept it as a stale session. The bridge now
+  delivers SIGTERM so the daemon tears down (clean SHIP close, mDNS
+  unannounce), with a 10-second SIGKILL fallback if teardown ever hangs.
+  The shutdown trail is visible at the default `log_level`
+  (`received signal, shutting down` → `stopping eebusd (SIGTERM, 10s
+  shutdown budget)` → `eebusd stopped (shutdown)` → `add-on shutdown
+  complete (elapsed=…)`), and a stop must complete without
+  `s6-svwait: fatal: timed out`.
+- Write commands documentation: the scheduled-vs-manual zone behaviour
+  validated on a Saunier Duval SR940 — setpoint writes apply in manual
+  mode; in scheduled ("programmé") mode the gateway's planner governs the
+  zone (the vendor app's temporary "boost" override is not an EEBUS
+  feature), and a setpoint below the room's current temperature produces no
+  heating call by design. Also repairs the use-case table in DOCS.md, whose
+  header and separator rows had been lost in an earlier channel migration.
+
+### Changed
+
+- Upstream EEBUS library release train, superseding the open Dependabot PRs
+  [#64](https://github.com/tbazire/homeassistant-addons/pull/64) and
+  [#65](https://github.com/tbazire/homeassistant-addons/pull/65). Those PRs
+  are not mergeable as-is: they only partially refresh `eebusd/vendor/` (no
+  `modules.txt`, no `zeroconf/v3` tree), which fails the vendored Docker
+  build (`GOFLAGS=-mod=vendor` errors on inconsistent vendoring). This
+  release does the full bump — `go get`, `go mod tidy`, `go mod vendor` —
+  plus the small daemon adaptation below:
+  **`github.com/enbility/ship-go` → v0.7.0** and
+  **`github.com/enbility/spine-go` → v0.8.0** in `eebusd` and the vendored
+  `eebus-go` fork (spine 0.8.0 requires ship 0.7.0 via MVS — the two bumps
+  are inseparable), with transitives `zeroconf/v3` v3.0.0, `go-avahi`
+  v1.1.0, `miekg/dns` v1.1.73, `x/net` v0.58.0, `x/sync` v0.22.0,
+  `x/sys` v0.47.0. The fork snapshot already used the spine 0.8.0 APIs, so
+  neither `eebus-go` nor `eebusd` needed any functional change; vet + full
+  test suites pass unchanged.
+- The daemon pins the SHIP mDNS provider to Go zeroconf
+  (`MdnsProviderSelectionGoZeroConfOnly`): ship-go 0.7.0 prefers avahi/dbus
+  when available, and the container has neither — pinning avoids a failing
+  avahi attempt (and log noise) on every start.
+
 ## [0.6.0] - 2026-11-25
 
 Migration of the dev channel (`0.13.0-dev` + `0.13.1-dev`, validated on a
@@ -357,7 +430,8 @@ modification de la generation des fichier json
 - SHIP pairing secret optional, stored as an HA `password` option.
 - Persistent state scoped to `/data`.
 
-[Unreleased]: https://github.com/tbazire/homeassistant-addons/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/tbazire/homeassistant-addons/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/tbazire/homeassistant-addons/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/tbazire/homeassistant-addons/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/tbazire/homeassistant-addons/releases/tag/v0.5.1
 [0.5.0]: https://github.com/tbazire/homeassistant-addons/releases/tag/v0.5.0

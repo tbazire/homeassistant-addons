@@ -3,16 +3,16 @@
 
 # EEBUS Bridge — Test checklist
 
-Manual validation procedure for the **production** add-on. Use this before
+Manual validation procedure for the **production channel**. Use this before
 cutting a `v*` release tag.
 
 Legend: `[ ]` to do · `[x]` done · `[!]` skipped with justification.
 
 ## 1. Static checks (CI-mirrored)
 
-- [ ] `python3 eebus_bridge/tests/test_config_validation.py` passes.
-- [ ] `cd eebus_bridge/eebusd && go vet ./... && go test ./...` pass.
-- [ ] `cd eebus_bridge/bridge  && go vet ./... && go test ./...` pass.
+- [ ] `python3 eebus_bridge_dev/tests/test_config_validation.py` passes.
+- [ ] `cd eebus_bridge_dev/eebusd && go vet ./... && go test ./...` pass.
+- [ ] `cd eebus_bridge_dev/bridge  && go vet ./... && go test ./...` pass.
 - [ ] `yamllint -c .yamllint.yaml .` is clean.
 - [ ] Every source file has `SPDX-License-Identifier: Apache-2.0`.
 - [ ] No file under `certs/`, no `*.key`, `*.crt`, `*.pem`, `.env` is tracked:
@@ -20,16 +20,16 @@ Legend: `[ ]` to do · `[x]` done · `[!]` skipped with justification.
 
 ## 2. Local Docker build
 
-- [ ] `docker build --build-arg BUILD_FROM=ghcr.io/home-assistant/amd64-base:3.21 -t eebus-bridge:local eebus_bridge/` succeeds.
-- [ ] `docker inspect eebus-bridge:local` shows label
+- [ ] `docker build --build-arg BUILD_FROM=ghcr.io/home-assistant/amd64-base:3.21 -t eebus-bridge-dev:local eebus_bridge_dev/` succeeds.
+- [ ] `docker inspect eebus-bridge-dev:local` shows label
       `org.opencontainers.image.licenses=Apache-2.0`.
 - [ ] The container starts and reaches the SHIP announcement (log line
       `service started on port 4711 (CEM)` appears).
 
-## 3. Mutually-exclusive with the dev channel
+## 3. Mutually-exclusive with production
 
-- [ ] The **dev** EEBUS Bridge add-on is **stopped** before starting
-      this production add-on (same SHIP port 4711, same MQTT ClientID, same
+- [ ] The **production** EEBUS Bridge add-on is **stopped** before starting
+      this dev channel (same SHIP port 4711, same MQTT ClientID, same
       discovery topics).
 - [ ] Only one of the two add-ons is running at any time.
 
@@ -81,6 +81,25 @@ Tested device / model: ____________________   Date: __________
       arrive (if the device pushes).
 - [ ] Setting `poll_interval = 30` resumes periodic updates within ~30s.
 
+### Sensor update cadence & force_update (0.7.0, issue #73)
+
+The observed behavior: HA sensor timestamps move only when the device
+produces a NEW value (60s on most HVAC gateways) even though the add-on
+publishes at poll cadence — HA ignores identical states. Validated on the
+Saunier Duval SR940.
+
+- [ ] Default (`sensors.force_update: false`): discovery payloads contain NO
+      `force_update` key (check
+      `mosquitto_sub -t 'homeassistant/sensor/eebus_bridge/#' -v`).
+- [ ] With `sensors.force_update: true`, every `sensor` discovery payload
+      carries `"force_update":true`, and sensor `last_updated` in HA moves at
+      poll cadence even when values stay identical (compare two poll ticks
+      with unchanged temperature).
+- [ ] `binary_sensor` payloads never carry the key (HA's binary_sensor has no
+      such option) and behave unchanged.
+- [ ] Reverting to `false` and restarting removes the flag from new discovery
+      payloads (entities return to HA's default dedup behavior).
+
 ## 7. HVAC use cases (0.4.0, needs a real HVAC device)
 
 Setup: `write.enable: true` **and** `write.hvac_enabled: true`. The device must
@@ -88,8 +107,8 @@ announce the HVAC use cases over SPINE (`DHWCircuit` / `HVACRoom` /
 `TemperatureSensor` entities).
 
 - [ ] **Off by default:** with `write.hvac_enabled: false` (or `write.enable:
-      false`), pairing the same device produces EXACTLY the same entities as
-      0.3.0 — no `water_heater`, no mode select/switch, no room setpoint
+      false`), pairing the same device produces EXACTLY the same entities as in
+      ≤ 0.3.0 — no `water_heater`, no mode select/switch, no room setpoint
       number, and no `mdt/mdsf/mot/mrt/mrhsf` sensors. The generic temperature
       measurement sensors still appear (scanner fallback).
 - [ ] **Non-HVAC device unchanged:** with `write.hvac_enabled: true`, pairing a
@@ -112,10 +131,10 @@ announce the HVAC use cases over SPINE (`DHWCircuit` / `HVACRoom` /
       `command_result status=error`.
 - [ ] **Writes blocked when write off:** reverting `write.enable: false`
       removes every control entity and command topic (read signals included).
-- [ ] **Description inventory (on missing sensors):** with `log_level: debug`,
+- [ ] **Description inventory (report it):** with `log_level: debug`, collect
       the `desc id=… type=… scope=… unit=…` lines and the `uc_signal` lines
-      (`mdt/mdsf/mot/mrt/mrhsf`) explain which sensors appear — flow/return
-      temperature scopes and overrun status values vary per vendor.
+      (`mdt/mdsf/mot/mrt/mrhsf`) — flow/return temperature scopes and overrun
+      status values vary per vendor and drive the production mapping.
 
 ## 8. Restart resilience
 
@@ -161,6 +180,35 @@ connection`. Requires such a device (or a way to wedge one); otherwise note
 - [ ] A successful pairing or reconnection clears the counter: a later
       isolated 4201 stays at occurrence 1/2.
 
+### EEBUS library train ship-go 0.7.0 / spine-go 0.8.0 (0.7.0)
+
+First release on the new upstream library versions — full end-to-end
+revalidation, prioritizing everything the bump touches: the mDNS stack
+(`zeroconf/v3`, provider pinned to Go zeroconf), TLS handshake hardening
+(trusted fingerprint checks, session resumption disabled), SPINE partial
+updates / heartbeats, and remote-device state across SHIP reconnections.
+
+- [ ] Add-on start: the SHIP announcement appears
+      (`service started on port 4711 (CEM)`) with NO avahi/dbus error noise
+      and no AppArmor denials for dbus paths (provider is pinned to Go
+      zeroconf; a failing avahi attempt would indicate the pin is lost).
+- [ ] Pairing with a real device still completes end-to-end (the TLS
+      hardening changed the handshake; a device rejected at fingerprint
+      verification would show here).
+- [ ] Discovery + all entity values resume correctly after pairing, and
+      refresh on the next poll ticks (SPINE nested-field merge fix changes
+      the update path for every data point).
+- [ ] A device reboot recovers on its own without re-pairing (remote-device
+      state is now dropped when SHIP replaces a connection — the 0.5.0
+      soak section above must still pass).
+- [ ] Write use cases still route (target temperature, mode select) and the
+      device applies them (`command_result status=ok`).
+- [ ] Scheduled ("programmé") zone: a CRHT setpoint write is accepted
+      (`ResultData 0`, `command_result status=ok`) but the gateway's planner
+      keeps governing the zone, and the vendor app's temporary "boost" is
+      not reachable via EEBUS. Switching the room to manual mode makes the
+      write effective (validated on the Saunier Duval SR940).
+
 ## 9. Security posture
 
 - [ ] No secret in the logs after a full run with `log_level: trace`.
@@ -172,7 +220,7 @@ connection`. Requires such a device (or a way to wedge one); otherwise note
       legitimately run as root; only the daemon must be non-root.
 - [ ] AppArmor custom profile is loaded and active:
       `docker inspect <id> --format '{{.AppArmorProfile}}'` shows
-      `eebus_bridge` (the add-on slug = the custom profile name, NOT HA's
+      `eebus_bridge_dev` (the add-on slug = the custom profile name, NOT HA's
       `default`), and `dmesg | grep -i apparmor | grep DENIED` shows no denials
       for the bridge/eebusd binaries during a full pairing + MQTT discovery
       cycle. If DENIED lines appear, the profile in `apparmor.txt` needs the
@@ -184,11 +232,23 @@ connection`. Requires such a device (or a way to wedge one); otherwise note
       within `timeout` (30s).
 - [ ] After stop, mDNS no longer announces the add-on (check with
       `avahi-browse -art | grep -i eebus`).
+
+  > 0.7.0: these two items finally hold. The service is a NATIVE s6-rc
+  > longrun (`/etc/s6-overlay/s6-rc.d/`, like the official Grafana add-on,
+  > `timeout-stop` 15 s) and the bridge delivers SIGTERM to the daemon
+  > (10 s `cmd.WaitDelay` fallback) instead of the `exec.CommandContext`
+  > SIGKILL default that skipped the teardown entirely and re-armed the 4201
+  > double-connection loop on the next start. Expected warn trail at the
+  > default log level: `received signal, shutting down` → `stopping eebusd
+  > (SIGTERM, 10s shutdown budget)` → `eebusd stopped (shutdown)` →
+  > `add-on shutdown complete (elapsed=…)`; s6 must NOT print
+  > `s6-svwait: fatal: timed out`, and the add-on must stop without the
+  > error flag.
 - [ ] MQTT LWT publishes `offline` (if configured).
 
 ## 11. Image signing (release only)
 
-- [ ] `cosign verify ghcr.io/tbazire/eebus-bridge:<version>` succeeds.
+- [ ] `cosign verify ghcr.io/tbazire/eebus-bridge-dev:<version>` succeeds.
 
 ## Notes
 

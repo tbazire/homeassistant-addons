@@ -18,6 +18,7 @@ import (
 	"github.com/enbility/eebus-go/api"
 	"github.com/enbility/eebus-go/service"
 	shipapi "github.com/enbility/ship-go/api"
+	"github.com/enbility/ship-go/mdns"
 	spineapi "github.com/enbility/spine-go/api"
 	"github.com/enbility/spine-go/model"
 	"github.com/gorilla/websocket"
@@ -177,6 +178,12 @@ func (a *App) Setup() error {
 		return fmt.Errorf("new configuration: %w", err)
 	}
 	configuration.SetAlternateIdentifier(a.cfg.Brand + "-" + a.cfg.Serial)
+	// ship-go ≥ 0.7.0 defaults to "avahi if available, else zeroconf". The HA
+	// add-on container has neither avahi-daemon nor a dbus socket, so the
+	// avahi attempt would fail on every start (and poll the logs). Pin the
+	// Go-native zeroconf provider — the path every version so far has used
+	// and the one validated against real devices.
+	configuration.SetMdnsProviderSelection(mdns.MdnsProviderSelectionGoZeroConfOnly)
 
 	// 5. Service creation.
 	a.service = service.NewService(configuration, a)
