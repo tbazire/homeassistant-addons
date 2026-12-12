@@ -23,6 +23,26 @@ CI workflow.
 
 _Nothing yet._
 
+## [0.13.5-dev] - 2026-12-12
+
+### Fixed
+
+- **The add-on is now a native s6-rc service** (layout of the official
+  Grafana add-on) instead of the legacy `/etc/services.d` compat layout —
+  and the stop finally works end to end. Device validation of 0.13.4-dev
+  showed the legacy layer was the real blocker: **SIGTERM never reached the
+  bridge** at stop (no shutdown log trail at all), s6's wait timed out,
+  the daemon kept streaming values *after* s6 had declared everything
+  stopped, and HA flagged the add-on as errored. `S6_SERVICES_GRACETIME`
+  did not help because the legacy stop path ignores it for signal
+  delivery. As a native longrun, the service gets s6-rc supervision with a
+  per-service `timeout-stop` (15 s — covering the daemon teardown and the
+  bridge's 10 s `cmd.WaitDelay` fallback, under the add-on `timeout: 30`),
+  direct SIGTERM delivery, and a dependency on `legacy-cont-init` so
+  `/data` and HA's init scripts are ready before options are read. The
+  `S6_SERVICES_GRACETIME` ENV is dropped (it only affected the legacy
+  layer).
+
 ## [0.13.4-dev] - 2026-12-12
 
 ### Fixed
@@ -1217,7 +1237,8 @@ OHPCF), with an architecture designed to grow without touching the bridge.
 - The code source is intentionally kept identical to the production add-on
   at fork time. Future dev-only changes will be listed here.
 
-[Unreleased]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.4...HEAD
+[Unreleased]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.5...HEAD
+[0.13.5-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.4...dev-v0.13.5
 [0.13.4-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.3...dev-v0.13.4
 [0.13.3-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.2...dev-v0.13.3
 [0.13.2-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.1...dev-v0.13.2

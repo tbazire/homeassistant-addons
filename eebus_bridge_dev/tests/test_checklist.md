@@ -227,6 +227,14 @@ updates / heartbeats, and remote-device state across SHIP reconnections.
   > `received signal, shutting down` → `stopping eebusd (SIGTERM, 10s
   > shutdown budget)` → `eebusd stopped (shutdown)` → `add-on shutdown
   > complete (elapsed=…)`.
+  >
+  > 0.13.5-dev: the service is now NATIVE s6-rc (`/etc/s6-overlay/s6-rc.d/`,
+  > like the official Grafana add-on) — device validation of 0.13.4 proved
+  > the legacy layer never delivered SIGTERM to the bridge at all (no trail,
+  > timeout, processes outliving the shutdown, add-on flagged errored). On
+  > this build the full warn trail must appear at stop, s6 must NOT print
+  > any `s6-svwait: fatal: timed out`, and the add-on must stop without the
+  > error flag.
 - [ ] MQTT LWT publishes `offline` (if configured).
 
 ## 11. Image signing (release only)
