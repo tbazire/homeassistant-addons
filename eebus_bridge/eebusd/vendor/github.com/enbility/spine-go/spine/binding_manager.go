@@ -37,6 +37,14 @@ func (c *BindingManager) AddBinding(remoteDevice api.DeviceRemoteInterface, data
 		return err
 	}
 
+	// TC_SPINE_BIND_001 / [SPINE-TS-BIND-01]: a binding request targeting the
+	// local primary NodeManagement feature (entity 0 / feature 0) must be
+	// rejected. NodeManagement uses RoleTypeSpecial; only reject when it is the
+	// local server (i.e. the binding target).
+	if localRole == model.RoleTypeServer && localFeature.Type() == model.FeatureTypeTypeNodeManagement {
+		return errors.New("bindings to the NodeManagement feature are not allowed")
+	}
+
 	// the server feature type is optional, only validate it if it is set
 	if data.ServerFeatureType != nil {
 		if err := c.checkRoleAndType(localFeature, localRole, *data.ServerFeatureType); err != nil {
@@ -295,6 +303,13 @@ func (c *BindingManager) bindingData() *model.NodeManagementBindingDataType {
 func (c *BindingManager) checkRoleAndType(feature api.FeatureInterface, role model.RoleType, featureType model.FeatureTypeType) error {
 	if feature.Role() != model.RoleTypeSpecial && feature.Role() != role {
 		return fmt.Errorf("found feature %s is not matching required role %s", feature.Type(), role)
+	}
+
+	// serverFeatureType identifies the feature the request targets, so it constrains the
+	// server feature only. A client may announce any type for its own feature, including one
+	// introduced by a later SPINE release, and that has to be tolerated.
+	if role != model.RoleTypeServer {
+		return nil
 	}
 
 	if feature.Type() != featureType && feature.Type() != model.FeatureTypeTypeGeneric {

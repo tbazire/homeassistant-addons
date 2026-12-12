@@ -187,3 +187,31 @@ func TestBrokerURL(t *testing.T) {
 		t.Errorf("tls = %q", got)
 	}
 }
+
+// TestLoad_SensorsForceUpdateParsing: the sensors.force_update option must
+// default to false (opt-in, issue #73) and parse the env var run.sh exports.
+func TestLoad_SensorsForceUpdateParsing(t *testing.T) {
+	set := func(k, v string) {
+		t.Cleanup(func() { os.Unsetenv(k) })
+		os.Setenv(k, v)
+	}
+	set("EEBUS_MQTT_HOST", "broker.example.com")
+	set("EEBUS_SENSORS_FORCE_UPDATE", "true")
+
+	cfg, err := Load()
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.SensorsForceUpdate {
+		t.Error("SensorsForceUpdate = false, want true")
+	}
+
+	os.Unsetenv("EEBUS_SENSORS_FORCE_UPDATE")
+	cfg, err = Load()
+	if err != nil {
+		t.Fatalf("Load without the env var: %v", err)
+	}
+	if cfg.SensorsForceUpdate {
+		t.Error("SensorsForceUpdate must default to false (opt-in)")
+	}
+}

@@ -64,6 +64,11 @@ type Config struct {
 	WriteOHPCFEnabled bool
 	WriteHVACEnabled  bool
 
+	// SensorsForceUpdate (sensors.force_update add-on option, opt-in): puts
+	// HA's "force_update" flag on every sensor discovery payload so identical
+	// state publishes are still recorded as updates (issue #73).
+	SensorsForceUpdate bool
+
 	// Process wiring (set by run.sh).
 	ScannerBin string // path to eebusd binary
 	DataDir    string // persistent dir for eebusd certs + ring buffer
@@ -97,6 +102,7 @@ func Load() (Config, error) {
 		WriteLPCEnabled:    envBool("EEBUS_WRITE_LPC_ENABLED", false),
 		WriteOHPCFEnabled:  envBool("EEBUS_WRITE_OHPCF_ENABLED", false),
 		WriteHVACEnabled:   envBool("EEBUS_WRITE_HVAC_ENABLED", false),
+		SensorsForceUpdate: envBool("EEBUS_SENSORS_FORCE_UPDATE", false),
 		ScannerBin:         envDefault("EEBUS_SCANNER_BIN", "/usr/local/bin/eebusd"),
 		DataDir:            envDefault("EEBUS_DATA_DIR", "/data/eebus"),
 	}
