@@ -6,6 +6,7 @@
 package internal
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -183,5 +184,63 @@ func TestFormatValue(t *testing.T) {
 		if got := formatValue(c.v, 0); got != c.want {
 			t.Errorf("formatValue(%v) = %q, want %q", c.v, got, c.want)
 		}
+	}
+}
+
+// TestForceUpdateFlag covers the sensors.force_update option (issue #73):
+// with WithForceUpdate(true) every sensor discovery payload carries HA's
+// "force_update" flag so identical states are still recorded as updates.
+// Off by default, and binary_sensor payloads never carry it (HA's
+// binary_sensor has no force_update option).
+func TestForceUpdateFlag(t *testing.T) {
+	ski := "aaaabbbbccccddddeeee00001111222233334444"
+	me := &Measurement{
+		Line:  Line{SKI: ski, Entity: "3.1"},
+		ID:    "5",
+		Type:  "Power",
+		Scope: "AC-Output",
+		Unit:  "W",
+		Value: ptrFloat(1234.5),
+	}
+
+	// Default: flag absent (omitempty drops the key).
+	m := NewMapper("eebus", "homeassistant")
+	disc := m.OnMeasurement(me)
+	cfg, ok := disc.Config.(*HASensor)
+	if !ok {
+		t.Fatalf("config payload is %T, want *HASensor", disc.Config)
+	}
+	if cfg.ForceUpdate {
+		t.Error("default mapper must NOT set ForceUpdate")
+	}
+
+	// Opt-in: sensors carry it, binary sensors (uc signals) do not.
+	mf := NewMapper("eebus", "homeassistant", WithForceUpdate(true))
+	disc = mf.OnMeasurement(me)
+	cfg, ok = disc.Config.(*HASensor)
+	if !ok {
+		t.Fatalf("config payload is %T, want *HASensor", disc.Config)
+	}
+	if !cfg.ForceUpdate {
+		t.Error("WithForceUpdate(true) must set ForceUpdate on sensors")
+	}
+
+	sig := &UcSignal{
+		Line:      Line{SKI: ski, Entity: "3.1"},
+		UseCase:   "lpc",
+		Signal:    "limit_active",
+		ValueType: "boolean",
+		Value:     "true",
+	}
+	bs, ok := mf.OnUcSignal(sig).Config.(*HABinarySensor)
+	if !ok {
+		t.Fatalf("boolean signal payload is %T, want *HABinarySensor", mf.OnUcSignal(sig).Config)
+	}
+	raw, err := json.Marshal(bs)
+	if err != nil {
+		t.Fatalf("marshal binary sensor: %v", err)
+	}
+	if strings.Contains(string(raw), "force_update") {
+		t.Errorf("binary_sensor payload must never carry force_update: %s", raw)
 	}
 }

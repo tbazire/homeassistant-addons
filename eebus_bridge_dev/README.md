@@ -80,6 +80,7 @@ and install **EEBUS Bridge (Dev)**. Then:
 |--------|------|---------|-------------|
 | `log_level` | enum | `info` | Log verbosity: `trace`, `debug`, `info`, `warning`, `error`. |
 | `poll_interval` | int (seconds) | `60` | How often `eebusd` proactively re-reads each entity. `0` = subscription-only. |
+| `sensors.force_update` | bool | `false` | Record a sensor update in HA on **every** publish, even when the value is unchanged (HA ignores identical states by default). See [Sensor update cadence](#sensor-update-cadence). |
 | `pairing.auto_accept` | bool | `false` | Auto-trust any incoming pairing request. Insecure — enable only on a trusted network during first pairing. |
 | `pairing.remote_ski` | hex (40 chars) | `""` | SKI of a specific device to pair with. Leave empty to rely on auto-discovery. |
 | `pairing.secret` | password | `""` | Optional SHIP pairing secret (hex), enables listener pairing mode. |
@@ -102,6 +103,25 @@ and install **EEBUS Bridge (Dev)**. Then:
 
 By default the MQTT broker is resolved automatically from the Home Assistant
 Supervisor (the Mosquitto add-on) — you do not need to configure anything.
+
+### Sensor update cadence
+
+The add-on publishes every value it reads **immediately** — each poll reply
+and each device-pushed update goes to MQTT right away, with no throttling and
+no publish interval of its own. `poll_interval` is the only proactive cycle.
+
+If sensors in HA still appear to update more slowly than `poll_interval`
+(e.g. every 60s with `poll_interval: 30`), that is Home Assistant, not the
+add-on: HA ignores a state publish identical to the current one, so
+`last_updated` only moves when the device produces a **new** value. Most HVAC
+gateways (Vaillant, Saunier Duval…) refresh their measurements at their own
+cadence — commonly 60s — no matter how often you poll them. Verify with
+`mosquitto_sub -t 'eebus/#' -v` (or `log_level: debug`): publishes arrive at
+poll cadence even between visible HA updates.
+
+Enable `sensors.force_update` to make HA record every publish as an update.
+Caveat: static sensors (serial, firmware) then also log an update at every
+poll, which grows the recorder database.
 
 ### External MQTT broker
 
@@ -233,6 +253,7 @@ pipeline, the configuration knobs, and per-use-case details.
 | MQTT client disconnected | Prod add-on is also running | Stop the production EEBUS Bridge add-on (mutually exclusive — see above). |
 | Measurements stuck | Device is pull-only and `poll_interval = 0` | Set `poll_interval` to e.g. `60`. |
 | Entities don't update (external broker) | Bridge and HA watch different brokers, or discovery prefix mismatch | Set `log_level: debug`: `mqtt publish` lines show every message sent. If they appear without errors, HA's MQTT integration must point at the same broker (and `discovery_prefix` must match). |
+| Sensor updates appear slower than `poll_interval` | HA ignores identical states; the device only produces new values at its own cadence | Expected behaviour — see [Sensor update cadence](#sensor-update-cadence). Enable `sensors.force_update` to record every publish. |
 
 For deeper diagnostics see [`DOCS.md`](./DOCS.md).
 

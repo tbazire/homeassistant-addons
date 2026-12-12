@@ -63,7 +63,7 @@ func (o *Orchestrator) Run() error {
 	defer mqtt.Disconnect(o.lwtTopic(), o.lwtOnline())
 
 	// 2. EEBUS → HA mapper. Pure logic, no I/O.
-	mapper := NewMapper(o.cfg.MQTTPrefix, o.cfg.MQTTDiscovery)
+	mapper := NewMapper(o.cfg.MQTTPrefix, o.cfg.MQTTDiscovery, WithForceUpdate(o.cfg.SensorsForceUpdate))
 
 	// 3. Launch eebusd. Its stdout becomes the parser's input.
 	eebusd := NewSubprocess(o.cfg.ScannerBin, o.cfg.Args(), o.logger)

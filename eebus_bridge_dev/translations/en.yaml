@@ -16,6 +16,19 @@ configuration:
     description: >-
       How often eebusd proactively re-reads each entity. Leave at 60 for normal
       use. Lower values increase network traffic.
+  sensors:
+    name: Sensors
+    description: How sensor entities behave in Home Assistant.
+  sensors.force_update:
+    name: Force updates on unchanged values
+    description: >-
+      Record a sensor update on every MQTT publish, even when the value did
+      not change. Home Assistant normally ignores identical states, so sensors
+      only appear to update when the device produces a new value (often every
+      60s on HVAC gateways, regardless of the poll interval). Enable for
+      finer-grained monitoring graphs; static sensors (serial, firmware) will
+      then also log an update at every poll, increasing the recorder database
+      size.
   pairing:
     name: Pairing
     description: Options controlling the SHIP pairing with the EEBUS device.
