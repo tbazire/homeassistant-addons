@@ -21,7 +21,15 @@ CI workflow.
 
 ## [Unreleased]
 
-_Nothing yet._
+### Documentation
+
+- Write commands: document the scheduled-vs-manual zone behaviour validated
+  on a Saunier Duval SR940 — setpoint writes apply in manual mode; in
+  scheduled ("programmé") mode the gateway's planner governs the zone (the
+  vendor app's temporary "boost" override is not an EEBUS feature), and a
+  setpoint below the room's current temperature produces no heating call by
+  design. Also repairs the use-case table in DOCS.md, whose header and
+  separator rows had been lost in an earlier channel migration.
 
 ## [0.13.2-dev] - 2026-12-10
 

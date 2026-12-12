@@ -206,6 +206,7 @@ human noticed.
 | HA sensors missing | Confirm discovery messages: `mosquitto_sub -t 'homeassistant/sensor/eebus_bridge/#' -v`. |
 | Wrong device name in HA | The `manufacturer` kind provides brand/model. If missing, the device exposes no DeviceClassification server feature. |
 | Write command has no effect | `write.enable` must be `true` and the per-use-case toggle (`write.lpc_enabled` / `write.ohpcf_enabled` / `write.hvac_enabled`) too. Confirm the entity appears as a button/number/select in HA and check the bridge log for `command result status=error`. The device may simply not support the requested action (e.g. a compressor that is not pausable, a mode not related to the DHW system function). |
+| Setpoint write returns `status=ok` but the heat pump does nothing | Two normal cases (validated on a Saunier Duval SR940, 2026-12): (1) the written setpoint is **below the room's current temperature** — no heating call is expected (writing 17 °C into a 19 °C room keeps the compressor off); (2) the zone runs in **scheduled ("programmé") mode** — the gateway's planner governs the zone, and the temporary "boost" override its own app offers is a vendor-application feature the SPINE use cases do not carry. Switch the room to manual mode via the mode `select` (CRHSF) and write a setpoint above ambient temperature — the setpoint then applies and the device heats. |
 
 ## Write commands (control entities)
 
@@ -258,13 +259,35 @@ case has its own toggle (`write.lpc_enabled`, `write.ohpcf_enabled`, and
 `write.hvac_enabled` for the whole HVAC set), and all default to `false`. A use case is bound, announced to the device, and exposed
 in Home Assistant **only** when its toggle is `true`.
 
+| Use case | Full name | Applies to | HA surface | Action |
+|----------|-----------|------------|------------|--------|
 | **LPC** | Limitation of Power Consumption | Any controllable system exposing `LoadControl` (heat pumps, wallboxes, inverters, batteries, sub-meters) | `number` | power limit in W (set / clear) |
 | **CDT** | Configuration of DHW Temperature | DHW circuits (heat pumps, boilers) | composes the `water_heater` | target temperature (°C) |
 | **CDSF** | Configuration of DHW System Function | DHW circuits | composes the `water_heater` | operation mode (auto/on/off/eco) |
 | **CRHT** | Configuration of Room Heating Temperature | HVAC rooms | `number` | room setpoint (°C) |
-| **CRHSF** | Configuration of Room Heating System Function | HVAC rooms | `select` (or `switch` when only on/off) | heating mode (auto/on/off/eco) | A disabled use case
+| **CRHSF** | Configuration of Room Heating System Function | HVAC rooms | `select` (or `switch` when only on/off) | heating mode (auto/on/off/eco) |
+
+A disabled use case
 leaves no trace — no HA entity, no command topic, no sensor — because the
 daemon skips it before it can subscribe to any SPINE event.
+
+#### Scheduled vs manual zones (validated on a Saunier Duval SR940)
+
+For HVAC rooms, the gateway's own planning decides what a setpoint write
+does — a SPINE-level success does not always mean a visible heating call:
+
+- **Manual mode** — a CRHT setpoint write applies immediately: the device
+  stores the value (`ResultData 0`, `command_result status=ok`) and heats
+  toward it once the setpoint is above the room's measured temperature.
+- **Scheduled ("programmé") mode** — the write is still accepted at SPINE
+  level, but the planner keeps governing the zone: the effective setpoint
+  follows the time programme, not the written value. The temporary "boost"
+  override that the vendor's own app offers on programmed zones is a
+  vendor-application feature outside the SPINE use cases and is not
+  reachable through EEBUS. Switch the room to manual mode (CRHSF `select`)
+  for EEBUS writes to take effect.
+- A setpoint **below** the room's current temperature never produces a
+  heating call — correct behaviour, not a failed write.
 
 > ⚠️ **Upgrading from ≤ 0.6.6-dev:** if you previously set `write.enable: true`,
 > your use cases will stop appearing after the update until you also enable the
