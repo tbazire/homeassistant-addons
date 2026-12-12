@@ -18,6 +18,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -41,12 +42,16 @@ func (o *Orchestrator) Run() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Install signal handler. HA sends SIGTERM to stop add-ons.
+	// Install signal handler. HA sends SIGTERM to stop add-ons. Warn-level so
+	// the shutdown trail stays visible at the default log_level — it is the
+	// evidence the teardown ran gracefully (no wedged gateway session after).
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
+	var shutdownStarted atomic.Int64
 	go func() {
 		s := <-sigCh
-		o.logger.Info("received signal, shutting down", "signal", s.String())
+		shutdownStarted.Store(time.Now().UnixNano())
+		o.logger.Warn("received signal, shutting down", "signal", s.String())
 		cancel()
 	}()
 
@@ -81,6 +86,10 @@ func (o *Orchestrator) Run() error {
 	const maxRestarts = 3
 	if err := eebusd.Run(ctx, maxRestarts, onStdout); err != nil {
 		return fmt.Errorf("eebusd: %w", err)
+	}
+	if started := shutdownStarted.Load(); started != 0 {
+		o.logger.Warn("add-on shutdown complete",
+			"elapsed", time.Since(time.Unix(0, started)).Round(time.Millisecond).String())
 	}
 	return nil
 }

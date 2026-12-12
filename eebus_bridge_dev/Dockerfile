@@ -86,6 +86,16 @@ COPY rootfs/ /
 RUN chmod +x /etc/services.d/eebus_bridge/run \
     && chmod +x /usr/local/bin/eebusd /usr/local/bin/eebus-bridge
 
+# Graceful shutdown budget for our legacy longrun (the add-on service).
+# s6-overlay's default (S6_SERVICES_GRACETIME=3000 ms) forces the service
+# down after 3 s — shorter than the daemon's clean teardown (SHIP session
+# close + mDNS unannounce can take ~5 s), so s6 force-killed the bridge
+# mid-teardown (log: s6-svwait: fatal: timed out) and the gateway kept a
+# stale SHIP session: the #57 4201 double-connection loop re-armed itself
+# on the next start. 15 s leaves room for the bridge's own 10 s SIGKILL
+# fallback (cmd.WaitDelay) while staying under the add-on's timeout: 30.
+ENV S6_SERVICES_GRACETIME=15000
+
 # OCI + HA labels.
 LABEL io.hass.name="EEBUS Bridge (Dev)" \
       io.hass.description="Development channel of the EEBUS bridge for Home Assistant" \
