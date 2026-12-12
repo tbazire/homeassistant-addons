@@ -36,13 +36,19 @@ type HADevice struct {
 // HASensor is the discovery payload for one sensor entity. State and command
 // topics are absolute (MQTT expects the full topic path).
 type HASensor struct {
-	Name              string    `json:"name"`
-	StateTopic        string    `json:"state_topic"`
-	UniqueID          string    `json:"unique_id"`
-	UnitOfMeasurement string    `json:"unit_of_measurement,omitempty"`
-	DeviceClass       string    `json:"device_class,omitempty"`
-	StateClass        string    `json:"state_class,omitempty"`
-	Device            *HADevice `json:"device,omitempty"`
+	Name              string `json:"name"`
+	StateTopic        string `json:"state_topic"`
+	UniqueID          string `json:"unique_id"`
+	UnitOfMeasurement string `json:"unit_of_measurement,omitempty"`
+	DeviceClass       string `json:"device_class,omitempty"`
+	StateClass        string `json:"state_class,omitempty"`
+	// ForceUpdate maps HA's sensor "force_update" option (sensors.force_update
+	// add-on option): HA normally ignores a state publish identical to the
+	// current one, so sensors only appear to update when the device produces
+	// a new value. With the flag on, every publish records an update.
+	// binary_sensor has no such option in HA — never set it there.
+	ForceUpdate bool      `json:"force_update,omitempty"`
+	Device      *HADevice `json:"device,omitempty"`
 }
 
 // HAButton is the discovery payload for a button entity — a momentary trigger
@@ -162,17 +168,40 @@ type Mapper struct {
 	// entity (key "<ski>|<entity>") so the composite water_heater config can
 	// be rebuilt and re-published as each use case announces itself.
 	waterHeaters map[string]*waterHeaterState
+
+	// forceUpdate mirrors the sensors.force_update add-on option: when true,
+	// every sensor discovery payload carries HA's "force_update" flag so
+	// identical states are still recorded as updates (issue #73: HA shows
+	// updates at the device's own value cadence, not poll_interval).
+	forceUpdate bool
+}
+
+// MapperOption customises optional Mapper behaviour without breaking the
+// existing NewMapper call signature.
+type MapperOption func(*Mapper)
+
+// WithForceUpdate makes every sensor entity carry HA's "force_update" flag:
+// HA then records a state update on every MQTT publish even when the value is
+// unchanged, so sensors refresh at poll cadence instead of at the device's
+// own value cadence. Off by default: with it on, static sensors (serial,
+// firmware) also emit a recorder row at every poll tick.
+func WithForceUpdate(v bool) MapperOption {
+	return func(m *Mapper) { m.forceUpdate = v }
 }
 
 // NewMapper returns a Mapper using the given MQTT prefixes.
-func NewMapper(statePrefix, discoveryPrefix string) *Mapper {
-	return &Mapper{
+func NewMapper(statePrefix, discoveryPrefix string, opts ...MapperOption) *Mapper {
+	m := &Mapper{
 		prefix:       strings.Trim(statePrefix, "/"),
 		discovery:    strings.Trim(discoveryPrefix, "/"),
 		devices:      make(map[string]*HADevice),
 		announced:    make(map[string]bool),
 		waterHeaters: make(map[string]*waterHeaterState),
 	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
 }
 
 // OnManufacturer updates (or creates) the HA device block for a SKI. Called
@@ -247,6 +276,7 @@ func (m *Mapper) OnMeasurement(me *Measurement) Discovery {
 		UnitOfMeasurement: unitOfMeasurement(me.Unit),
 		DeviceClass:       deviceClassFor(me.Type, me.Unit),
 		StateClass:        stateClassFor(me.Type),
+		ForceUpdate:       m.forceUpdate,
 		Device:            dev,
 	}
 	m.announced[uid] = true
@@ -666,6 +696,7 @@ func (m *Mapper) OnUcSignal(s *UcSignal) Discovery {
 			UnitOfMeasurement: unit,
 			DeviceClass:       class,
 			StateClass:        stateClass,
+			ForceUpdate:       m.forceUpdate,
 			Device:            dev,
 		}
 		// The state value for duration signals is published in the unit the

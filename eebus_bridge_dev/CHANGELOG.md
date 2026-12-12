@@ -23,6 +23,26 @@ CI workflow.
 
 _Nothing yet._
 
+## [0.14.0-dev] - 2026-12-12
+
+### Added
+
+- **`sensors.force_update` option** (off by default, issue #73): when
+  enabled, every sensor discovery payload carries HA's `force_update` flag,
+  so HA records a state update on **every** MQTT publish even when the value
+  is unchanged — sensors then refresh at poll cadence instead of at the
+  device's own value-change cadence.
+
+### Documented
+
+- **Sensor update cadence** (answers issue #73, "Is the MQTT publish interval
+  fixed at 60 seconds?"): there is no publish interval — every poll reply and
+  device push goes to MQTT immediately. What users perceive as a fixed 60s
+  cadence is HA skipping identical states combined with the device refreshing
+  its measurements at its own cadence (commonly 60s on HVAC gateways,
+  regardless of `poll_interval`). README gained a *Sensor update cadence*
+  section; DOCS.md and the add-on troubleshooting cover the same case.
+
 ## [0.13.5-dev] - 2026-12-12
 
 ### Fixed
@@ -1237,7 +1257,8 @@ OHPCF), with an architecture designed to grow without touching the bridge.
 - The code source is intentionally kept identical to the production add-on
   at fork time. Future dev-only changes will be listed here.
 
-[Unreleased]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.5...HEAD
+[Unreleased]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.14.0...HEAD
+[0.14.0-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.5...dev-v0.14.0
 [0.13.5-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.4...dev-v0.13.5
 [0.13.4-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.3...dev-v0.13.4
 [0.13.3-dev]: https://github.com/tbazire/homeassistant-addons/compare/dev-v0.13.2...dev-v0.13.3

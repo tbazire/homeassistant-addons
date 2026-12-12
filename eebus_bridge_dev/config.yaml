@@ -32,7 +32,7 @@
 #   https://developers.home-assistant.io/docs/add-ons/configuration
 
 name: EEBUS Bridge (Dev)
-version: "0.13.5-dev"
+version: "0.14.0-dev"
 slug: eebus_bridge_dev
 description: >-
   DEVELOPMENT channel of the EEBUS Bridge. Same code as the production
@@ -60,6 +60,8 @@ services:
 options:
   log_level: "info"
   poll_interval: "60"
+  sensors:
+    force_update: false
   pairing:
     auto_accept: false
     remote_ski: ""
@@ -89,6 +91,8 @@ options:
 schema:
   log_level: list(trace|debug|info|warning|error)
   poll_interval: int(1,86400)?
+  sensors:
+    force_update: bool
   pairing:
     auto_accept: bool
     remote_ski: str

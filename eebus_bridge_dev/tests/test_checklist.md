@@ -81,6 +81,25 @@ Tested device / model: ____________________   Date: __________
       arrive (if the device pushes).
 - [ ] Setting `poll_interval = 30` resumes periodic updates within ~30s.
 
+### Sensor update cadence & force_update (0.14.0-dev, issue #73)
+
+The observed behavior: HA sensor timestamps move only when the device
+produces a NEW value (60s on most HVAC gateways) even though the add-on
+publishes at poll cadence — HA ignores identical states. Validated on the
+Saunier Duval SR940.
+
+- [ ] Default (`sensors.force_update: false`): discovery payloads contain NO
+      `force_update` key (check
+      `mosquitto_sub -t 'homeassistant/sensor/eebus_bridge/#' -v`).
+- [ ] With `sensors.force_update: true`, every `sensor` discovery payload
+      carries `"force_update":true`, and sensor `last_updated` in HA moves at
+      poll cadence even when values stay identical (compare two poll ticks
+      with unchanged temperature).
+- [ ] `binary_sensor` payloads never carry the key (HA's binary_sensor has no
+      such option) and behave unchanged.
+- [ ] Reverting to `false` and restarting removes the flag from new discovery
+      payloads (entities return to HA's default dedup behavior).
+
 ## 7. HVAC use cases (0.10.0-dev, needs a real HVAC device)
 
 Setup: `write.enable: true` **and** `write.hvac_enabled: true`. The device must

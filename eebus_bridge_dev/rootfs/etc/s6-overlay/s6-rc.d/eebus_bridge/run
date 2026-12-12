@@ -65,6 +65,7 @@ main() {
     export EEBUS_DATA_DIR="${data_dir}"
     export EEBUS_LOG_LEVEL="$(bashio::config 'log_level')"
     export EEBUS_POLL_INTERVAL="$(bashio::config 'poll_interval')"
+    export EEBUS_SENSORS_FORCE_UPDATE="$(bashio::config 'sensors.force_update')"
     export EEBUS_PAIRING_AUTO_ACCEPT="$(bashio::config 'pairing.auto_accept')"
     if bashio::config.has_value 'pairing.remote_ski'; then
         export EEBUS_PAIRING_REMOTE_SKI="$(bashio::config 'pairing.remote_ski')"

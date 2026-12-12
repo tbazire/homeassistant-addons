@@ -179,6 +179,23 @@ def main() -> int:
             check(write_options.get(toggle) is False,
                   f"write.{toggle} defaults to false (opt-in)")
 
+    # --- Sensors options (force_update, issue #73) ------------------------------------
+    # sensors.force_update must exist in BOTH options and schema, defaulting to
+    # false (opt-in). A missing schema entry would make HA silently drop the
+    # user's force_update=true — the same class of regression as issue #40 for
+    # the mqtt.* fields.
+    print("Sensors options:")
+    sensors_options = (options.get("sensors") or {}) if isinstance(options, dict) else {}
+    sensors_schema = (schema.get("sensors") or {}) if isinstance(schema, dict) else {}
+    if isinstance(sensors_options, dict) and isinstance(sensors_schema, dict):
+        check("force_update" in sensors_options,
+              "sensors.force_update present in options")
+        check(sensors_schema.get("force_update") == "bool",
+              "sensors.force_update schema is bool "
+              f"(got {sensors_schema.get('force_update')!r})")
+        check(sensors_options.get("force_update") is False,
+              "sensors.force_update defaults to false (opt-in)")
+
     # --- License file ---------------------------------------------------------------
     print("License:")
     check(LICENSE_PATH.is_file(), f"LICENSE exists at repo root")
